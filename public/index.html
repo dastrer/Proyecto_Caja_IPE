@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Caja Diaria — Control, Conteo y Cierre</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="/app.js"></script>
+  <style>
+    :root {
+      --panel-bg: rgba(255, 255, 255, 0.02);
+      --panel-border: rgba(148, 163, 184, 0.22);
+    }
+    body {
+      padding-bottom: 3rem;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 1rem 1.25rem;
+      border: 1px solid var(--panel-border);
+      border-radius: 0.75rem;
+      background: var(--panel-bg);
+      margin-top: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .term-sub {
+      font-size: 0.74rem;
+      opacity: 0.68;
+      font-weight: 400;
+      margin-left: 0.2rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.28rem 0.7rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .badge-abierta { background: #1b5e20; color: #e8f5e9; }
+    .badge-arqueo  { background: #e65100; color: #fff3e0; }
+    .badge-cerrada { background: #37474f; color: #eceff1; }
+    .badge-sup     { background: #1565c0; color: #e3f2fd; }
+    .badge-x       { background: #283593; color: #e8eaf6; }
+    .badge-z       { background: #004d40; color: #e0f2f1; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 0.85rem;
+      margin-bottom: 1.25rem;
+    }
+    .kpi-card {
+      margin: 0;
+      padding: 0.95rem 1rem;
+      border-radius: 0.7rem;
+      border: 1px solid var(--panel-border);
+    }
+    .kpi-card small {
+      display: block;
+      opacity: 0.82;
+      margin-bottom: 0.35rem;
+      line-height: 1.25;
+    }
+    .kpi-card strong {
+      font-size: 1.2rem;
+    }
+    .kpi-highlight {
+      border: 1.5px solid var(--pico-primary);
+    }
+    .anulado-row td:not(:last-child) {
+      opacity: 0.52;
+      text-decoration: line-through;
+    }
+    .sup-box {
+      border: 1px solid rgba(21, 101, 192, 0.55);
+      border-radius: 0.75rem;
+      padding: 1rem 1.15rem;
+      margin-bottom: 1.25rem;
+      background: rgba(21, 101, 192, 0.07);
+    }
+    .sup-perms {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.6rem;
+      margin-top: 0.75rem;
+      margin-bottom: 0.85rem;
+      padding-left: 1.15rem;
+    }
+    .sup-perms li {
+      font-size: 0.88rem;
+      margin-bottom: 0.2rem;
+    }
+    .sup-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+      padding-top: 0.65rem;
+      border-top: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .report-note {
+      padding: 0.75rem 1rem;
+      border-radius: 0.6rem;
+      background: rgba(148, 163, 184, 0.1);
+      margin-bottom: 1rem;
+      font-size: 0.92rem;
+    }
+    .alert-err {
+      border-left: 4px solid #c62828;
+      padding: 0.8rem 1rem;
+      margin-bottom: 1.15rem;
+      border-radius: 0.5rem;
+    }
+    .alert-ok {
+      border-left: 4px solid #2e7d32;
+      padding: 0.8rem 1rem;
+      margin-bottom: 1.15rem;
+      border-radius: 0.5rem;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      article { border: 1px solid #ccc !important; box-shadow: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container" x-data="cajaApp()" x-init="init()">
+
+    <!-- CABECERA Y CAMBIO DE PERFIL (CAJERO / SUPERVISOR) -->
+    <header class="topbar no-print">
+      <div>
+        <h2 style="margin:0 0 0.2rem 0;">
+          Caja del Día <span class="term-sub">(Control de Caja)</span>
+        </h2>
+        <small>
+          <span x-show="esSupervisor()">
+            Modo <strong>Supervisor</strong> activo — atribuciones de control habilitadas
+          </span>
+          <span x-show="!esSupervisor()">
+            Modo <strong>Cajero</strong> — registro diario y conteo de turno
+          </span>
+        </small>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:flex-end;">
+        <label style="margin:0; min-width:155px;">
+          <small>Perfil en pantalla</small>
+          <select :value="perfilActual" @change="solicitarCambioPerfil($event.target.value)" style="margin:0; padding:0.38rem 0.65rem;">
+            <option value="CAJERO">Cajero</option>
+            <option value="SUPERVISOR">Supervisor</option>
+          </select>
+        </label>
+
+        <label style="margin:0; min-width:170px;">
+          <small>Quién atiende</small>
+          <input type="text" x-model="operadorNombre" placeholder="Tu nombre" style="margin:0; padding:0.38rem 0.65rem;" />
+        </label>
+
+        <template x-if="esSupervisor()">
+          <button type="button" class="secondary outline" style="margin:0; padding:0.42rem 0.75rem;" @click="salirModoSupervisor()">
+            Volver a Cajero
+          </button>
+        </template>
+      </div>
+    </header>
+
+    <!-- CONTRASEÑA ("1234") PARA ENTRAR A MODO SUPERVISOR -->
+    <template x-if="mostrarLoginSupervisor">
+      <article class="sup-box no-print">
+        <header style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+          <div>
+            <span class="badge badge-sup">ACCESO RESTRINGIDO</span>
+            <h4 style="margin:0.35rem 0 0 0;">Ingresar a Modo Supervisor</h4>
+          </div>
+          <button type="button" class="outline secondary" style="margin:0; padding:0.25rem 0.65rem;" @click="cancelarLoginSupervisor()">
+            Cancelar
+          </button>
+        </header>
+
+        <p style="margin-bottom:0.85rem;">
+          Ingresa la clave de supervisor para habilitar sus atribuciones.
+          <span class="term-sub">(Clave actual de prueba: 1234)</span>
+        </p>
+
+        <form @submit.prevent="validarClaveSupervisor()" style="margin:0;">
+          <div class="grid" style="align-items:end;">
+            <label style="margin:0;">
+              Clave de supervisor
+              <input
+                type="password"
+                x-model="claveSupervisorInput"
+                placeholder="Escribe 1234"
+                autocomplete="off"
+                required
+                style="margin:0;"
+              />
+            </label>
+            <div style="display:flex; gap:0.5rem;">
+              <button type="submit" style="margin:0;">Entrar como Supervisor</button>
+            </div>
+          </div>
+          <template x-if="errorClaveSupervisor">
+            <small style="color:#ef5350; display:block; margin-top:0.45rem;" x-text="errorClaveSupervisor"></small>
+          </template>
+        </form>
+      </article>
+    </template>
+
+    <!-- PANEL DE ATRIBUCIONES Y ACCIONES DEL SUPERVISOR -->
+    <template x-if="esSupervisor()">
+      <article class="sup-box no-print">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <strong>Atribuciones del Supervisor</strong>
+          <span class="badge badge-sup">CLAVE VERIFICADA</span>
+        </div>
+        <ul class="sup-perms">
+          <li><strong>Anular movimientos con motivo:</strong> marca entradas, salidas o gastos erróneos como anulados sin borrar el historial.</li>
+          <li><strong>Retiros especiales / sangrías:</strong> autoriza retiros de seguridad o entregas a administración central.</li>
+          <li><strong>Revisión parcial del turno:</strong> puede consultar cómo va la caja <span class="term-sub">(Corte X)</span> en cualquier momento mientras esté abierta.</li>
+          <li><strong>Auditoría de cierres y respaldos:</strong> revisa el cuadre final <span class="term-sub">(Corte Z)</span> de turnos cerrados y respaldados.</li>
+        </ul>
+        <div class="sup-actions">
+          <template x-if="estado.tiene_sesion && estado.sesion.estado === 'ABIERTA'">
+            <button type="button" class="secondary outline" style="margin:0; padding:0.35rem 0.75rem; font-size:0.85rem;" @click="verCorteX()">
+              Revisar caja ahora <span class="term-sub">(Corte X)</span>
+            </button>
+          </template>
+          <button type="button" class="secondary outline" style="margin:0; padding:0.35rem 0.75rem; font-size:0.85rem;" @click="mostrarSoloAnulados = !mostrarSoloAnulados">
+            <span x-text="mostrarSoloAnulados ? 'Ver todos los movimientos' : 'Filtrar solo anulados'"></span>
+          </button>
+          <template x-if="estado.historial_cierres && estado.historial_cierres.length > 0">
+            <button type="button" class="secondary outline" style="margin:0; padding:0.35rem 0.75rem; font-size:0.85rem;" @click="verCorteZHistorico(estado.historial_cierres[0].id)">
+              Ver último cierre <span class="term-sub">(Corte Z #<span x-text="estado.historial_cierres[0].id"></span>)</span>
+            </button>
+          </template>
+        </div>
+      </article>
+    </template>
+
+    <!-- MENSAJES DE AVISO O ERROR -->
+    <template x-if="mensajeError">
+      <article class="alert-err">
+        <strong x-text="mensajeError"></strong>
+      </article>
+    </template>
+
+    <template x-if="mensajeOk">
+      <article class="alert-ok">
+        <span x-text="mensajeOk"></span>
+      </article>
+    </template>
+
+    <!-- ===================================================================== -->
+    <!-- PASO 1: ABRIR CAJA (Mínimo 10.00 Bs)                                  -->
+    <!-- ===================================================================== -->
+    <template x-if="!estado.tiene_sesion">
+      <article>
+        <header>
+          <span class="badge badge-cerrada">CAJA CERRADA <span class="term-sub">(APERTURA)</span></span>
+          <h3 style="margin:0.55rem 0 0.2rem 0;">Abrir Caja del Turno</h3>
+          <small>Indica con cuánto efectivo empiezas para dar cambio. El mínimo permitido es <strong>10.00 Bs</strong>.</small>
+        </header>
+
+        <form @submit.prevent="abrirTurno()">
+          <div class="grid">
+            <label>
+              Nombre de quien abre la caja *
+              <input
+                type="text"
+                x-model="formApertura.usuario"
+                maxlength="60"
+                required
+                placeholder="Ej. Juan Pablo Ramírez"
+              />
+            </label>
+            <label>
+              Efectivo inicial para cambio (Bs) * <span class="term-sub">(Fondo Inicial · mín. 10.00 Bs)</span>
+              <input
+                type="number"
+                step="0.01"
+                min="10.00"
+                x-model="formApertura.montoBs"
+                required
+                placeholder="10.00"
+              />
+            </label>
+          </div>
+          <button type="submit" :aria-busy="cargando">
+            Abrir Caja <span class="term-sub">(Estado ABIERTA)</span>
+          </button>
+        </form>
+      </article>
+    </template>
+
+    <!-- ===================================================================== -->
+    <!-- PASO 2: CAJA ABIERTA — MOVIMIENTOS Y CORTE X                          -->
+    <!-- ===================================================================== -->
+    <template x-if="estado.tiene_sesion && estado.sesion.estado === 'ABIERTA'">
+      <section>
+        <article style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:1rem;">
+          <div>
+            <span class="badge badge-abierta">CAJA ABIERTA <span class="term-sub">(SESIÓN #<span x-text="estado.sesion.id"></span>)</span></span>
+            <p style="margin:0.45rem 0 0 0;">
+              A cargo de: <strong x-text="estado.sesion.usuario"></strong> ·
+              Abierta el: <span x-text="estado.sesion.fecha_apertura"></span>
+            </p>
+          </div>
+
+          <div class="no-print" style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+            <button type="button" class="secondary" style="margin:0;" @click="verCorteX()">
+              Revisión parcial <span class="term-sub">(Corte X)</span>
+            </button>
+            <button type="button" class="contrast" style="margin:0;" @click="iniciarArqueoCiego()">
+              Contar y cerrar caja <span class="term-sub">(Arqueo Ciego)</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- RESUMEN EN TIEMPO REAL -->
+        <div class="kpi-grid">
+          <article class="kpi-card">
+            <small>Dinero inicial <span class="term-sub">(Fondo Inicial)</span></small>
+            <strong x-text="formatearBs(estado.totales.fondo_inicial_centavos)"></strong>
+          </article>
+          <article class="kpi-card">
+            <small>(+) Dinero que entró <span class="term-sub">(Ingresos)</span></small>
+            <strong x-text="formatearBs(estado.totales.ingresos_centavos)"></strong>
+          </article>
+          <article class="kpi-card">
+            <small>(-) Salidas de caja <span class="term-sub">(Egresos)</span></small>
+            <strong x-text="formatearBs(estado.totales.egresos_centavos)"></strong>
+          </article>
+          <article class="kpi-card">
+            <small>(-) Gastos del día <span class="term-sub">(Gastos)</span></small>
+            <strong x-text="formatearBs(estado.totales.gastos_centavos)"></strong>
+          </article>
+          <article class="kpi-card kpi-highlight">
+            <small>Debería haber en caja <span class="term-sub">(Saldo Esperado)</span></small>
+            <strong x-text="formatearBs(estado.totales.saldo_esperado_centavos)"></strong>
+          </article>
+        </div>
+
+        <!-- FORMULARIO DE MOVIMIENTOS -->
+        <article class="no-print">
+          <header>
+            <strong>Anotar entrada o salida de dinero</strong>
+            <span class="term-sub">(Registro de Movimientos)</span>
+          </header>
+
+          <form @submit.prevent="registrarMovimiento()">
+            <div class="grid">
+              <label>
+                ¿Qué tipo de movimiento es? *
+                <select x-model="formMov.tipo" @change="actualizarCategorias()" required>
+                  <option value="INGRESO">Entró dinero (+) — Ventas / Cobros</option>
+                  <option value="EGRESO">Salió dinero (-) — Proveedores / Retiros</option>
+                  <option value="GASTO">Gasto pequeño (-) — Limpieza / Pasajes</option>
+                </select>
+              </label>
+
+              <label>
+                Motivo o rubro *
+                <select x-model="formMov.categoria" required>
+                  <template x-for="cat in categoriasDisponibles" :key="cat">
+                    <option :value="cat" x-text="cat"></option>
+                  </template>
+                </select>
+              </label>
+
+              <label>
+                Monto en Bolivianos (Bs) *
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  x-model="formMov.montoBs"
+                  required
+                  placeholder="0.00"
+                />
+              </label>
+            </div>
+
+            <div class="grid">
+              <label>
+                Detalle breve * <span class="term-sub">(máx. 120 letras)</span>
+                <input
+                  type="text"
+                  maxlength="120"
+                  x-model="formMov.concepto"
+                  required
+                  placeholder="Ej. Venta al contado, pasaje, compra de escoba..."
+                />
+              </label>
+
+              <label>
+                N° de recibo o factura <span x-show="formMov.tipo === 'GASTO'">*</span>
+                <input
+                  type="text"
+                  maxlength="40"
+                  x-model="formMov.comprobante"
+                  :required="formMov.tipo === 'GASTO'"
+                  placeholder="Ej. REC-0012"
+                />
+              </label>
+            </div>
+
+            <button type="submit" :aria-busy="cargando">Guardar movimiento</button>
+          </form>
+        </article>
+
+        <!-- HISTORIAL DE MOVIMIENTOS DEL TURNO -->
+        <article>
+          <header style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+            <div>
+              <strong>Movimientos anotados en este turno</strong>
+              <span class="term-sub">(Auditoría sin borrado físico)</span>
+            </div>
+            <small>
+              Válidos: <strong x-text="contarMovimientosPorEstado('ACTIVO')"></strong> ·
+              Anulados: <strong x-text="contarMovimientosPorEstado('ANULADO')"></strong>
+            </small>
+          </header>
+
+          <template x-if="movimientosFiltrados().length === 0">
+            <p style="margin:0;">No hay movimientos para mostrar con el filtro actual.</p>
+          </template>
+
+          <template x-if="movimientosFiltrados().length > 0">
+            <figure style="margin:0;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Hora</th>
+                    <th>Tipo</th>
+                    <th>Rubro</th>
+                    <th>Detalle</th>
+                    <th>Monto</th>
+                    <th>Estado</th>
+                    <th class="no-print">Anular <span class="term-sub">(Sup.)</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="m in movimientosFiltrados()" :key="m.id">
+                    <tr :class="m.estado === 'ANULADO' ? 'anulado-row' : ''">
+                      <td x-text="m.id"></td>
+                      <td x-text="m.fecha_hora"></td>
+                      <td x-text="etiquetaTipo(m.tipo)"></td>
+                      <td x-text="m.categoria"></td>
+                      <td>
+                        <span x-text="m.concepto"></span>
+                        <template x-if="m.comprobante">
+                          <small style="display:block;">Recibo/Comp.: <span x-text="m.comprobante"></span></small>
+                        </template>
+                        <template x-if="m.estado === 'ANULADO'">
+                          <small style="display:block; color:#ef5350;">
+                            Anulado por <span x-text="m.anulado_por"></span> — Motivo: <span x-text="m.motivo_anulacion"></span>
+                          </small>
+                        </template>
+                      </td>
+                      <td><strong x-text="formatearBs(m.monto_centavos)"></strong></td>
+                      <td x-text="m.estado === 'ACTIVO' ? 'Válido' : 'Anulado'"></td>
+                      <td class="no-print">
+                        <template x-if="m.estado === 'ACTIVO'">
+                          <button
+                            type="button"
+                            class="secondary outline"
+                            style="padding:0.25rem 0.65rem; margin:0; font-size:0.82rem;"
+                            @click="anularMovimiento(m.id)"
+                          >
+                            Anular
+                          </button>
+                        </template>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </figure>
+          </template>
+        </article>
+      </section>
+    </template>
+
+    <!-- ===================================================================== -->
+    <!-- PASO 3: CONTEO DE BILLETES A CIEGAS (EN_ARQUEO)                       -->
+    <!-- ===================================================================== -->
+    <template x-if="estado.tiene_sesion && estado.sesion.estado === 'EN_ARQUEO'">
+      <article>
+        <header>
+          <span class="badge badge-arqueo">CONTANDO EFECTIVO <span class="term-sub">(EN_ARQUEO · ARQUEO CIEGO)</span></span>
+          <h3 style="margin:0.55rem 0 0.25rem 0;">Cuenta tus billetes y monedas</h3>
+          <p style="margin:0;">
+            Los movimientos están bloqueados y <strong>no se muestra cuánto calcula el sistema</strong> hasta confirmar el cierre. Cuenta lo que tienes físicamente en mano.
+          </p>
+        </header>
+
+        <figure>
+          <table>
+            <thead>
+              <tr>
+                <th>Corte (Bs)</th>
+                <th>Tipo</th>
+                <th>¿Cuántos tienes?</th>
+                <th>Total en este corte</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="c in matrizArqueo" :key="c.valor">
+                <tr>
+                  <td><strong x-text="formatearBs(c.valor)"></strong></td>
+                  <td x-text="c.tipo"></td>
+                  <td>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      x-model.number="c.cantidad"
+                      style="margin:0; width:125px;"
+                    />
+                  </td>
+                  <td x-text="formatearBs(c.valor * (Math.max(0, Math.floor(Number(c.cantidad) || 0))))"></td>
+                </tr>
+              </template>
+            </tbody>
+            <tfoot>
+              <tr>
+                <th colspan="3" style="text-align:right;">
+                  Total contado en mano <span class="term-sub">(Monto Real)</span>:
+                </th>
+                <th><strong x-text="formatearBs(totalArqueoFisicoCentavos())"></strong></th>
+              </tr>
+            </tfoot>
+          </table>
+        </figure>
+
+        <div style="display:flex; justify-content:flex-end; gap:0.75rem; flex-wrap:wrap;">
+          <button type="button" class="contrast" @click="confirmarCierreZ()" :aria-busy="cargando">
+            Cerrar caja y ver cuadre <span class="term-sub">(Emitir Corte Z)</span>
+          </button>
+        </div>
+      </article>
+    </template>
+
+    <!-- ===================================================================== -->
+    <!-- REPORTE DETALLADO CORTE X (PARCIAL) O CORTE Z (DEFINITIVO)           -->
+    <!-- ===================================================================== -->
+    <template x-if="reporteActivo">
+      <article style="border: 2px solid var(--pico-primary);">
+        <header style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+          <div>
+            <span class="badge" :class="reporteActivo.esZ ? 'badge-z' : 'badge-x'" x-text="reporteActivo.esZ ? 'CIERRE DEFINITIVO (CORTE Z)' : 'REVISIÓN PARCIAL (CORTE X)'"></span>
+            <h3 style="margin:0.4rem 0 0 0;">
+              <span x-text="reporteActivo.esZ ? 'Resumen Oficial de Cierre' : 'Cómo va la Caja en este Momento'"></span>
+              <span class="term-sub" x-text="reporteActivo.esZ ? '(Corte Z)' : '(Corte X)'"></span>
+            </h3>
+            <small>
+              Turno #<span x-text="reporteActivo.data.sesion.id"></span> ·
+              Encargado: <strong x-text="reporteActivo.data.sesion.usuario"></strong>
+            </small>
+          </div>
+          <div class="no-print" style="display:flex; gap:0.5rem;">
+            <button type="button" class="secondary" style="margin:0;" onclick="window.print()">Imprimir</button>
+            <button type="button" class="outline" style="margin:0;" @click="reporteActivo = null">Cerrar</button>
+          </div>
+        </header>
+
+        <div class="report-note" x-show="!reporteActivo.esZ">
+          <strong>¿Qué es este reporte?</strong> Es una foto parcial mientras la caja sigue <strong>ABIERTA</strong>. Sirve para revisar cuánto dinero debería haber en este instante sin cerrar el turno ni frenar operaciones. Puedes verlo las veces que necesites.
+        </div>
+
+        <div class="report-note" x-show="reporteActivo.esZ">
+          <strong>¿Qué es este reporte?</strong> Es el cierre oficial e irreversible del turno (<span class="term-sub">Corte Z</span>). Compara lo que el sistema esperaba con lo que contaste en billetes y monedas, y respaldó automáticamente la base de datos en <code>backups/</code>.
+        </div>
+
+        <p style="margin-bottom:0.85rem;">
+          <strong>Apertura:</strong> <span x-text="reporteActivo.data.sesion.fecha_apertura"></span>
+          <template x-if="reporteActivo.data.sesion.fecha_cierre">
+            <span> · <strong>Cierre:</strong> <span x-text="reporteActivo.data.sesion.fecha_cierre"></span></span>
+          </template>
+          <span> · <strong>Movimientos válidos:</strong> <span x-text="(reporteActivo.data.movimientos_activos || []).length"></span></span>
+          <span> · <strong>Anulados (excluidos):</strong> <span x-text="(reporteActivo.data.movimientos_anulados || []).length"></span></span>
+        </p>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Concepto</th>
+              <th style="text-align:right;">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Dinero inicial <span class="term-sub">(Fondo Inicial)</span></td>
+              <td style="text-align:right;" x-text="formatearBs(reporteActivo.data.sesion.monto_inicial_centavos)"></td>
+            </tr>
+            <tr>
+              <td>(+) Entradas válidas <span class="term-sub">(Ingresos)</span></td>
+              <td style="text-align:right;" x-text="formatearBs(reporteActivo.data.total_ingresos_centavos)"></td>
+            </tr>
+            <tr>
+              <td>(-) Salidas válidas <span class="term-sub">(Egresos)</span></td>
+              <td style="text-align:right;" x-text="formatearBs(reporteActivo.data.total_egresos_centavos)"></td>
+            </tr>
+            <tr>
+              <td>(-) Gastos válidos <span class="term-sub">(Gastos)</span></td>
+              <td style="text-align:right;" x-text="formatearBs(reporteActivo.data.total_gastos_centavos)"></td>
+            </tr>
+            <tr>
+              <th>Lo que debería haber en caja <span class="term-sub">(Saldo Esperado = FI + I − E − G)</span></th>
+              <th style="text-align:right;" x-text="formatearBs(reporteActivo.data.saldo_esperado_centavos)"></th>
+            </tr>
+
+            <template x-if="reporteActivo.esZ">
+              <tr>
+                <th>Lo que contaste en billetes y monedas <span class="term-sub">(Monto Real)</span></th>
+                <th style="text-align:right;" x-text="formatearBs(reporteActivo.data.monto_real_centavos)"></th>
+              </tr>
+            </template>
+
+            <template x-if="reporteActivo.esZ">
+              <tr>
+                <th>
+                  Resultado del cuadre: <span x-text="etiquetaDictamen(reporteActivo.data.dictamen)"></span>
+                  <span class="term-sub">(Diferencia = Real − Esperado)</span>
+                </th>
+                <th style="text-align:right;" x-text="formatearBs(reporteActivo.data.diferencia_centavos)"></th>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+
+        <!-- DESGLOSE DE BILLETES Y MONEDAS EN CORTE Z -->
+        <template x-if="reporteActivo.esZ && reporteActivo.data.denominaciones && reporteActivo.data.denominaciones.length > 0">
+          <div style="margin-top:1rem;">
+            <strong>Detalle del conteo físico por corte <span class="term-sub">(Arqueo)</span></strong>
+            <figure style="margin-top:0.5rem; margin-bottom:0;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Corte</th>
+                    <th style="text-align:right;">Cantidad</th>
+                    <th style="text-align:right;">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="d in reporteActivo.data.denominaciones" :key="d.valor_corte_centavos">
+                    <tr x-show="d.cantidad > 0">
+                      <td x-text="formatearBs(d.valor_corte_centavos)"></td>
+                      <td style="text-align:right;" x-text="d.cantidad"></td>
+                      <td style="text-align:right;" x-text="formatearBs(d.subtotal_centavos)"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </figure>
+          </div>
+        </template>
+      </article>
+    </template>
+
+    <!-- ===================================================================== -->
+    <!-- HISTORIAL DE TURNOS CERRADOS (CORTES Z)                               -->
+    <!-- ===================================================================== -->
+    <template x-if="estado.historial_cierres && estado.historial_cierres.length > 0">
+      <article class="no-print">
+        <header>
+          <strong>Turnos ya cerrados</strong>
+          <span class="term-sub">(Historial de Cortes Z)</span>
+        </header>
+
+        <figure style="margin:0;">
+          <table>
+            <thead>
+              <tr>
+                <th>Turno</th>
+                <th>Encargado</th>
+                <th>Apertura</th>
+                <th>Cierre</th>
+                <th>Inicial</th>
+                <th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="h in estado.historial_cierres" :key="h.id">
+                <tr>
+                  <td x-text="'#' + h.id"></td>
+                  <td x-text="h.usuario"></td>
+                  <td x-text="h.fecha_apertura"></td>
+                  <td x-text="h.fecha_cierre"></td>
+                  <td x-text="formatearBs(h.monto_inicial_centavos)"></td>
+                  <td>
+                    <button
+                      type="button"
+                      class="secondary outline"
+                      style="padding:0.25rem 0.65rem; margin:0; font-size:0.82rem;"
+                      @click="verCorteZHistorico(h.id)"
+                    >
+                      Ver cierre <span class="term-sub">(Corte Z)</span>
+                    </button>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </figure>
+      </article>
+    </template>
+
+  </main>
+</body>
+</html>
